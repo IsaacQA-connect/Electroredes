@@ -85,6 +85,25 @@
           </Column>
 
           <Column header="Acciones" style="width: 15%; text-align: center;">
+            <div class="flex align-items-center gap-2">
+              <Button
+                label="Ver Detalle"
+                icon="pi pi-eye"
+                outlined
+                size="small"
+                @click="openOrderDetail(order)"
+              />
+
+              <Button
+                v-if="canRetryPayment(order)"
+                label="Pagar"
+                icon="pi pi-credit-card"
+                size="small"
+                :loading="payingOrderId === order.id"
+                style="background-color: #D8AC67; border-color: #D8AC67; color: #1A1D20;"
+                @click="retryOrderPayment(order)"
+              />
+            </div>
             <template #body="{ data }">
               <Button 
                 icon="pi pi-eye" 
@@ -256,6 +275,42 @@ const loading = ref(true);
 const displayDetailModal = ref(false);
 const selectedOrder = ref(null);
 const downloadingFormat = ref(null);
+const payingOrderId = ref(null);
+
+const canRetryPayment = (order) => {
+  const status = String(order?.status || '').toUpperCase();
+  const hasApprovedPayment = Array.isArray(order?.payments) &&
+    order.payments.some(p => String(p.status || '').toUpperCase() === 'APPROVED');
+
+  return status === 'PENDING' && !hasApprovedPayment;
+};
+
+const retryOrderPayment = async (order) => {
+  if (!order?.id || payingOrderId.value) return;
+
+  payingOrderId.value = order.id;
+  try {
+    const response = await api.post('/payments/create-preference', {
+      order_id: order.id
+    });
+
+    const checkoutUrl = response.data?.init_point || response.data?.sandbox_init_point;
+    if (checkoutUrl) {
+      window.location.href = checkoutUrl;
+    } else {
+      throw new Error('No se recibió el enlace de pago.');
+    }
+  } catch (err) {
+    toast.add({
+      severity: 'error',
+      summary: 'No se pudo iniciar el pago',
+      detail: err.response?.data?.message || err.message || 'Intenta nuevamente en unos segundos.',
+      life: 4500
+    });
+  } finally {
+    payingOrderId.value = null;
+  }
+};
 
 // Cargar Pedidos del usuario
 const fetchOrders = async () => {
