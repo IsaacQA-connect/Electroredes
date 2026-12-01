@@ -349,10 +349,8 @@ const downloadVoucher = async (order, format) => {
     const blobUrl = window.URL.createObjectURL(blob);
 
     if (format === 'pdf') {
-      // Abre el PDF en una pestaña del navegador para vista previa/impresión
       window.open(blobUrl, '_blank');
     } else {
-      // Fuerza la descarga directa para archivos XML
       const link = document.createElement('a');
       link.href = blobUrl;
       link.setAttribute('download', filename);
@@ -360,6 +358,7 @@ const downloadVoucher = async (order, format) => {
       link.click();
       link.remove();
     }
+    setTimeout(() => window.URL.revokeObjectURL(blobUrl), 10000);
   } catch (error) {
     let errorMessage = `El archivo ${format.toUpperCase()} aún no está disponible.`;
     

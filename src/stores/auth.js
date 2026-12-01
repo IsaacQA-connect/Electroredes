@@ -44,11 +44,19 @@ export const useAuthStore = defineStore('auth', {
             if (!this.token) return;
             try {
                 const response = await api.get('/auth/me');
-                this.user = response.data;
-                localStorage.setItem('user', JSON.stringify(response.data));
+                const userData = response.data?.user || response.data;
+                this.user = userData;
+                localStorage.setItem('user', JSON.stringify(userData));
             } catch (error) {
                 this.logout();
             }
+        },
+
+        updateUser(userData) {
+            const normalized = userData?.user || userData?.data || userData;
+            if (!normalized) return;
+            this.user = normalized;
+            localStorage.setItem('user', JSON.stringify(normalized));
         },
 
         logout() {
