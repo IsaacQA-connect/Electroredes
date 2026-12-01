@@ -84,36 +84,30 @@
             </template>
           </Column>
 
-          <Column header="Acciones" style="width: 15%; text-align: center;">
-            <div class="flex align-items-center gap-2">
-              <Button
-                label="Ver Detalle"
-                icon="pi pi-eye"
-                outlined
-                size="small"
-                @click="openOrderDetail(order)"
-              />
-
-              <Button
-                v-if="canRetryPayment(order)"
-                label="Pagar"
-                icon="pi pi-credit-card"
-                size="small"
-                :loading="payingOrderId === order.id"
-                style="background-color: #D8AC67; border-color: #D8AC67; color: #1A1D20;"
-                @click="retryOrderPayment(order)"
-              />
-            </div>
+          <Column header="Acciones" style="width: 22%;">
             <template #body="{ data }">
-              <Button 
-                icon="pi pi-eye" 
-                label="Ver Detalle"
-                severity="secondary" 
-                outlined 
-                size="small"
-                class="border-round-2xl font-semibold"
-                @click="openOrderDetails(data.id)" 
-              />
+              <div class="flex align-items-center gap-2 flex-wrap">
+                <Button
+                  icon="pi pi-eye"
+                  label="Ver Detalle"
+                  severity="secondary"
+                  outlined
+                  size="small"
+                  class="border-round-2xl font-semibold"
+                  @click="openOrderDetails(data.id)"
+                />
+
+                <Button
+                  v-if="canRetryPayment(data)"
+                  label="Pagar"
+                  icon="pi pi-credit-card"
+                  size="small"
+                  class="border-round-2xl font-bold"
+                  :loading="payingOrderId === data.id"
+                  style="background-color: #D8AC67; border-color: #D8AC67; color: #1A1D20;"
+                  @click="retryOrderPayment(data)"
+                />
+              </div>
             </template>
           </Column>
 
