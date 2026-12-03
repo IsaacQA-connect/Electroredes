@@ -19,6 +19,7 @@ const orders = ref([]);
 const searchQuery = ref('');
 const statusFilter = ref('ALL');
 const channelFilter = ref('ALL');
+const logisticsFilter = ref('ALL');
 
 const detailDialog = ref(false);
 const statusDialog = ref(false);
@@ -47,6 +48,17 @@ const filterChannelOptions = [
     { label: 'Punto de Venta (POS)', value: 'POS' }
 ];
 
+const filterLogisticsOptions = [
+    { label: 'Todos (Logística)', value: 'ALL' },
+    { label: 'Pendiente de pago', value: 'PENDING_PAYMENT' },
+    { label: 'En preparación', value: 'PREPARING' },
+    { label: 'Listo para despacho', value: 'READY_FOR_DISPATCH' },
+    { label: 'En ruta', value: 'SHIPPED' },
+    { label: 'Entregado', value: 'DELIVERED' },
+    { label: 'Entregado en tienda (POS)', value: 'STORE_DELIVERED' },
+    { label: 'No aplica', value: 'NOT_APPLICABLE' }
+];
+
 const isPosOrder = (order) => String(order?.channel || '').toUpperCase() === 'POS';
 
 const isPendingOrder = (order) => {
@@ -63,6 +75,14 @@ const isPickupOrder = (order) => {
     if (isPosOrder(order)) return true;
     const dt = String(order?.delivery_type || '').toUpperCase();
     return dt === 'PICKUP' || dt === 'STORE_PICKUP' || dt === 'TIENDA';
+};
+
+const getLogisticsKey = (order) => {
+    if (!order) return 'NOT_APPLICABLE';
+    if (isCancelledOrder(order)) return 'NOT_APPLICABLE';
+    if (isPosOrder(order)) return 'STORE_DELIVERED';
+    if (isPendingOrder(order)) return 'PENDING_PAYMENT';
+    return String(order.logistics_status || 'PREPARING').toUpperCase();
 };
 
 const normalizeOrder = (raw) => {
@@ -232,8 +252,9 @@ const filteredOrders = computed(() => {
     return orders.value.filter(o => {
         const matchesStatus = statusFilter.value === 'ALL' || o.status?.toUpperCase() === statusFilter.value;
         const matchesChannel = channelFilter.value === 'ALL' || (o.channel || 'WEB').toUpperCase() === channelFilter.value;
+        const matchesLogistics = logisticsFilter.value === 'ALL' || getLogisticsKey(o) === logisticsFilter.value;
 
-        if (!matchesStatus || !matchesChannel) return false;
+        if (!matchesStatus || !matchesChannel || !matchesLogistics) return false;
         if (!searchQuery.value.trim()) return true;
 
         const query = searchQuery.value.toLowerCase().trim();
@@ -568,6 +589,17 @@ onMounted(() => {
                         <Select
                             v-model="statusFilter"
                             :options="filterStatusOptions"
+                            optionLabel="label"
+                            optionValue="value"
+                            class="p-inputtext-sm w-14rem"
+                        />
+                    </div>
+
+                    <div class="flex align-items-center gap-2">
+                        <span class="text-xs font-bold text-600 uppercase">Logística:</span>
+                        <Select
+                            v-model="logisticsFilter"
+                            :options="filterLogisticsOptions"
                             optionLabel="label"
                             optionValue="value"
                             class="p-inputtext-sm w-14rem"
