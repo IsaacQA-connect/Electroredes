@@ -52,11 +52,11 @@ const totalOutflows = computed(() => {
 const expectedBalance = computed(() => {
     if (!currentRegister.value) return 0;
     const initial = Number(currentRegister.value.opening_balance || 0);
-    return initial + totalInflows.value - totalOutflows.value;
+    return Number((initial + totalInflows.value - totalOutflows.value).toFixed(2));
 });
 
 const closingDifference = computed(() => {
-    return Number(closeData.value.actual_balance || 0) - expectedBalance.value;
+    return Number((Number(closeData.value.actual_balance || 0) - expectedBalance.value).toFixed(2));
 });
 
 const selectedInflows = computed(() => {
@@ -73,13 +73,29 @@ const selectedOutflows = computed(() => {
         .reduce((sum, m) => sum + Number(m.amount || 0), 0);
 });
 
-// Formateador de Fecha
+// --------------------------------------------------------------------------
+// FORMATEADORES
+// --------------------------------------------------------------------------
 const formatDate = (dateStr) => {
     if (!dateStr) return '-';
     return new Date(dateStr).toLocaleString('es-PE', {
         dateStyle: 'short',
         timeStyle: 'medium'
     });
+};
+
+const formatCurrency = (val) => {
+    if (val === null || val === undefined || val === '') return '-';
+    const num = Number(val);
+    if (Number.isNaN(num)) return '-';
+    return `S/ ${num.toFixed(2)}`;
+};
+
+const resolveUserLabel = (entity) => {
+    if (!entity) return '-';
+    if (entity.user?.name) return entity.user.name;
+    if (entity.user_id) return `Usuario #${entity.user_id}`;
+    return 'Usuario';
 };
 
 // --------------------------------------------------------------------------
@@ -135,7 +151,7 @@ const openRegisterMovements = async (reg) => {
                 selectedRegister.value = fullReg;
             }
         } catch (error) {
-            // Mantiene el registro cargado si no existe endpoint individual
+            // Mantiene el registro cargado si no responde el detalle
         }
     }
 };
@@ -147,14 +163,18 @@ const openNewModal = () => {
 };
 
 const openCashRegister = async () => {
-    if (openData.value.opening_balance < 0) {
+    if (Number(openData.value.opening_balance || 0) < 0) {
         toast.add({ severity: 'warn', summary: 'Atención', detail: 'El monto inicial no puede ser negativo', life: 3000 });
         return;
     }
 
     submitting.value = true;
     try {
-        await api.post('/cash-registers/open', openData.value);
+        const payload = {
+            opening_balance: Number(openData.value.opening_balance || 0),
+            notes: openData.value.notes?.trim() || null
+        };
+        await api.post('/cash-registers/open', payload);
         toast.add({ severity: 'success', summary: 'Éxito', detail: 'Caja abierta exitosamente', life: 3000 });
         openDialog.value = false;
         await refreshAll();
@@ -177,14 +197,19 @@ const registerMovement = async () => {
         return;
     }
 
-    if (movement.value.amount <= 0 || !movement.value.description) {
+    if (Number(movement.value.amount || 0) <= 0 || !movement.value.description?.trim()) {
         toast.add({ severity: 'warn', summary: 'Atención', detail: 'Completa el monto y la descripción', life: 3000 });
         return;
     }
 
     submitting.value = true;
     try {
-        await api.post(`/cash-registers/${currentRegister.value.id}/movements`, movement.value);
+        const payload = {
+            type: movement.value.type,
+            amount: Number(movement.value.amount),
+            description: movement.value.description.trim()
+        };
+        await api.post(`/cash-registers/${currentRegister.value.id}/movements`, payload);
         toast.add({ severity: 'success', summary: 'Éxito', detail: 'Movimiento registrado correctamente', life: 3000 });
         movementDialog.value = false;
         await refreshAll();
@@ -214,9 +239,23 @@ const closeCashRegister = async () => {
         return;
     }
 
+    if (closeData.value.actual_balance === null || closeData.value.actual_balance === undefined || Number(closeData.value.actual_balance) < 0) {
+        toast.add({
+            severity: 'warn',
+            summary: 'Atención',
+            detail: 'Ingresa un monto de efectivo contado válido.',
+            life: 3000
+        });
+        return;
+    }
+
     submitting.value = true;
     try {
-        await api.post(`/cash-registers/${registerId}/close`, closeData.value);
+        const payload = {
+            actual_balance: Number(closeData.value.actual_balance),
+            notes: closeData.value.notes?.trim() || null
+        };
+        await api.post(`/cash-registers/${registerId}/close`, payload);
         toast.add({
             severity: 'success',
             summary: 'Caja Cerrada',
@@ -237,11 +276,6 @@ const closeCashRegister = async () => {
     }
 };
 
-const closePayload = {
-  actual_balance: Number(closeForm.value.actual_balance),
-  notes: closeForm.value.notes?.trim() || null,
-}
-
 onMounted(() => {
     refreshAll();
 });
@@ -258,8 +292,11 @@ onMounted(() => {
                     <div>
                         <h3 class="m-0 font-bold text-900">Arqueo y Cierre de Caja Chica</h3>
                         <span class="text-500 text-sm">
-                            Cajero asignado: <strong class="text-700">{{ currentRegister.user?.name || 'Usuario en sesión' }}</strong>
+                            Cajero asignado: <strong class="text-700">{{ resolveUserLabel(currentRegister) }}</strong>
                         </span>
+                        <div v-if="currentRegister.notes" class="text-500 text-xs mt-1">
+                            Nota de apertura: <span class="text-700">{{ currentRegister.notes }}</span>
+                        </div>
                     </div>
                     <div class="flex gap-2">
                         <Button label="Movimiento" icon="pi pi-plus" severity="warning" @click="openMovementModal" />
@@ -272,25 +309,25 @@ onMounted(() => {
                     <div class="col-12 md:col-3">
                         <div class="surface-100 p-3 border-round text-center">
                             <span class="text-500 font-medium text-xs">Monto Inicial</span>
-                            <div class="text-xl font-bold text-900 mt-1">S/ {{ Number(currentRegister.opening_balance || 0).toFixed(2) }}</div>
+                            <div class="text-xl font-bold text-900 mt-1">{{ formatCurrency(currentRegister.opening_balance || 0) }}</div>
                         </div>
                     </div>
                     <div class="col-12 md:col-3">
                         <div class="surface-100 p-3 border-round text-center">
                             <span class="text-500 font-medium text-xs">Ingresos Totales</span>
-                            <div class="text-xl font-bold text-green-600 mt-1">S/ {{ totalInflows.toFixed(2) }}</div>
+                            <div class="text-xl font-bold text-green-600 mt-1">{{ formatCurrency(totalInflows) }}</div>
                         </div>
                     </div>
                     <div class="col-12 md:col-3">
                         <div class="surface-100 p-3 border-round text-center">
                             <span class="text-500 font-medium text-xs">Egresos Totales</span>
-                            <div class="text-xl font-bold text-red-600 mt-1">S/ {{ totalOutflows.toFixed(2) }}</div>
+                            <div class="text-xl font-bold text-red-600 mt-1">{{ formatCurrency(totalOutflows) }}</div>
                         </div>
                     </div>
                     <div class="col-12 md:col-3">
                         <div class="surface-blue-50 p-3 border-round text-center border-1 surface-border">
                             <span class="text-blue-700 font-bold text-xs">Saldo Teórico Esperado</span>
-                            <div class="text-2xl font-black text-blue-900 mt-1">S/ {{ expectedBalance.toFixed(2) }}</div>
+                            <div class="text-2xl font-black text-blue-900 mt-1">{{ formatCurrency(expectedBalance) }}</div>
                         </div>
                     </div>
                 </div>
@@ -299,6 +336,11 @@ onMounted(() => {
                 <h5 class="mb-3 font-bold text-800">Movimientos Registrados</h5>
                 <DataTable :value="currentRegister.movements || []" responsiveLayout="scroll" :paginator="true" :rows="8" class="p-datatable-sm">
                     <Column field="id" header="ID" style="width: 70px"></Column>
+                    <Column header="Usuario">
+                        <template #body="slotProps">
+                            {{ resolveUserLabel(slotProps.data) }}
+                        </template>
+                    </Column>
                     <Column field="type" header="Tipo">
                         <template #body="slotProps">
                             <Tag
@@ -309,7 +351,7 @@ onMounted(() => {
                     </Column>
                     <Column field="amount" header="Monto">
                         <template #body="slotProps">
-                            <span class="font-semibold">S/ {{ Number(slotProps.data.amount).toFixed(2) }}</span>
+                            <span class="font-semibold">{{ formatCurrency(slotProps.data.amount) }}</span>
                         </template>
                     </Column>
                     <Column field="description" header="Descripción / Justificación"></Column>
@@ -338,7 +380,7 @@ onMounted(() => {
                 <div class="flex justify-content-between align-items-center mb-3">
                     <div>
                         <h4 class="m-0 font-bold text-900">Registros de Caja</h4>
-                        <span class="text-500 text-xs">Historial de aperturas, cierres y detalle de movimientos</span>
+                        <span class="text-500 text-xs">Historial de aperturas, cierres, diferencias y detalle de movimientos</span>
                     </div>
                     <Button
                         icon="pi pi-refresh"
@@ -354,7 +396,7 @@ onMounted(() => {
                     <Column field="id" header="ID" style="width: 75px"></Column>
                     <Column header="Cajero">
                         <template #body="slotProps">
-                            {{ slotProps.data.user?.name || 'Usuario' }}
+                            {{ resolveUserLabel(slotProps.data) }}
                         </template>
                     </Column>
                     <Column header="Estado">
@@ -377,7 +419,29 @@ onMounted(() => {
                     </Column>
                     <Column header="Inicial">
                         <template #body="slotProps">
-                            S/ {{ Number(slotProps.data.opening_balance || 0).toFixed(2) }}
+                            {{ formatCurrency(slotProps.data.opening_balance || 0) }}
+                        </template>
+                    </Column>
+                    <Column header="Diferencia">
+                        <template #body="slotProps">
+                            <span
+                                v-if="slotProps.data.difference !== null && slotProps.data.difference !== undefined"
+                                :class="{
+                                    'text-green-600 font-semibold': Number(slotProps.data.difference) === 0,
+                                    'text-red-600 font-semibold': Number(slotProps.data.difference) < 0,
+                                    'text-blue-600 font-semibold': Number(slotProps.data.difference) > 0,
+                                }"
+                            >
+                                {{ formatCurrency(slotProps.data.difference) }}
+                            </span>
+                            <span v-else class="text-400">-</span>
+                        </template>
+                    </Column>
+                    <Column header="Notas">
+                        <template #body="slotProps">
+                            <span :title="slotProps.data.notes || ''">
+                                {{ slotProps.data.notes || '-' }}
+                            </span>
                         </template>
                     </Column>
                     <Column header="Movimientos" style="width: 150px">
@@ -448,12 +512,12 @@ onMounted(() => {
             <div class="surface-100 p-3 border-round mb-3">
                 <div class="flex justify-content-between text-sm mb-1">
                     <span>Saldo Teórico Esperado:</span>
-                    <strong>S/ {{ expectedBalance.toFixed(2) }}</strong>
+                    <strong>{{ formatCurrency(expectedBalance) }}</strong>
                 </div>
                 <div class="flex justify-content-between text-sm font-bold" :class="closingDifference < 0 ? 'text-red-600' : closingDifference > 0 ? 'text-blue-600' : 'text-green-600'">
                     <span>Diferencia (Arqueo):</span>
                     <span>
-                        S/ {{ closingDifference.toFixed(2) }}
+                        {{ formatCurrency(closingDifference) }}
                         <small v-if="closingDifference < 0"> (Faltante)</small>
                         <small v-else-if="closingDifference > 0"> (Sobrante)</small>
                         <small v-else> (Exacto)</small>
@@ -463,7 +527,7 @@ onMounted(() => {
 
             <div class="field mb-3">
                 <label class="font-bold">Efectivo Físico Contado (S/)</label>
-                <InputNumber v-model="closeData.actual_balance" mode="currency" currency="PEN" locale="es-PE" class="w-full" />
+                <InputNumber v-model="closeData.actual_balance" mode="currency" currency="PEN" locale="es-PE" class="w-full" :min="0" />
             </div>
             <div class="field mb-3">
                 <label class="font-semibold">Notas de Cierre</label>
@@ -477,31 +541,56 @@ onMounted(() => {
     </Dialog>
 
     <!-- MODAL DETALLE DE MOVIMIENTOS DEL REGISTRO -->
-    <Dialog v-model:visible="movementsDialog" :header="`Movimientos de Caja #${selectedRegister?.id || ''}`" :modal="true" style="width: 720px; max-width: 95vw">
+    <Dialog v-model:visible="movementsDialog" :header="`Movimientos de Caja #${selectedRegister?.id || ''}`" :modal="true" style="width: 780px; max-width: 95vw">
         <div v-if="selectedRegister">
             <div class="grid mb-3 text-center">
-                <div class="col-4">
+                <div class="col-12 md:col-3">
                     <div class="surface-100 p-2 border-round">
                         <span class="text-xs text-500 block">Monto Inicial</span>
-                        <strong>S/ {{ Number(selectedRegister.opening_balance || 0).toFixed(2) }}</strong>
+                        <strong>{{ formatCurrency(selectedRegister.opening_balance || 0) }}</strong>
                     </div>
                 </div>
-                <div class="col-4">
+                <div class="col-12 md:col-3">
                     <div class="surface-100 p-2 border-round">
                         <span class="text-xs text-500 block">Ingresos</span>
-                        <strong class="text-green-600">S/ {{ selectedInflows.toFixed(2) }}</strong>
+                        <strong class="text-green-600">{{ formatCurrency(selectedInflows) }}</strong>
                     </div>
                 </div>
-                <div class="col-4">
+                <div class="col-12 md:col-3">
                     <div class="surface-100 p-2 border-round">
                         <span class="text-xs text-500 block">Egresos</span>
-                        <strong class="text-red-600">S/ {{ selectedOutflows.toFixed(2) }}</strong>
+                        <strong class="text-red-600">{{ formatCurrency(selectedOutflows) }}</strong>
+                    </div>
+                </div>
+                <div class="col-12 md:col-3">
+                    <div class="surface-100 p-2 border-round">
+                        <span class="text-xs text-500 block">Diferencia</span>
+                        <strong
+                            :class="{
+                                'text-green-600': Number(selectedRegister.difference) === 0,
+                                'text-red-600': Number(selectedRegister.difference) < 0,
+                                'text-blue-600': Number(selectedRegister.difference) > 0,
+                            }"
+                        >
+                            {{ formatCurrency(selectedRegister.difference) }}
+                        </strong>
                     </div>
                 </div>
             </div>
 
+            <div class="surface-50 p-2 border-round mb-3 text-sm border-1 surface-border">
+                <strong>Cajero:</strong> {{ resolveUserLabel(selectedRegister) }}
+                <span class="mx-2">|</span>
+                <strong>Notas:</strong> {{ selectedRegister.notes || '-' }}
+            </div>
+
             <DataTable :value="selectedRegister.movements || []" paginator :rows="8" responsiveLayout="scroll" class="p-datatable-sm">
                 <Column field="id" header="ID" style="width: 70px"></Column>
+                <Column header="Usuario">
+                    <template #body="slotProps">
+                        {{ resolveUserLabel(slotProps.data) }}
+                    </template>
+                </Column>
                 <Column header="Tipo">
                     <template #body="slotProps">
                         <Tag
@@ -512,7 +601,7 @@ onMounted(() => {
                 </Column>
                 <Column header="Monto">
                     <template #body="slotProps">
-                        <span class="font-semibold">S/ {{ Number(slotProps.data.amount || 0).toFixed(2) }}</span>
+                        <span class="font-semibold">{{ formatCurrency(slotProps.data.amount || 0) }}</span>
                     </template>
                 </Column>
                 <Column field="description" header="Descripción"></Column>
@@ -521,29 +610,6 @@ onMounted(() => {
                         {{ formatDate(slotProps.data.created_at) }}
                     </template>
                 </Column>
-                <Column header="Diferencia">
-                    <template #body="slotProps">
-                        <span
-                        v-if="slotProps.data.difference !== null && slotProps.data.difference !== undefined"
-                        :class="{
-                            'text-green-600 font-semibold': Number(slotProps.data.difference) === 0,
-                            'text-red-600 font-semibold': Number(slotProps.data.difference) < 0,
-                            'text-amber-600 font-semibold': Number(slotProps.data.difference) > 0,
-                        }"
-                        >
-                        {{ formatCurrency(slotProps.data.difference) }}
-                        </span>
-                        <span v-else class="text-gray-400">-</span>
-                    </template>
-                    </Column>
-
-                    <Column field="notes" header="Notas">
-                    <template #body="slotProps">
-                        <span :title="slotProps.data.notes || ''">
-                        {{ slotProps.data.notes || '-' }}
-                        </span>
-                    </template>
-                    </Column>
             </DataTable>
         </div>
     </Dialog>
