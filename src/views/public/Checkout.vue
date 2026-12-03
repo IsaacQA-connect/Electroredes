@@ -334,6 +334,11 @@ const processOrder = async () => {
 
     const payload = {
         channel: 'WEB',
+        delivery_type: deliveryType.value, // 'DELIVERY' o 'PICKUP'
+        shipping_address: deliveryType.value === 'DELIVERY'
+            ? shippingAddress.value.trim()
+            : null,
+        contact_phone: contactPhone.value.trim() || null,
         invoice_type: invoiceType.value,
         document_type: invoiceType.value === 'FACTURA' ? 'RUC' : 'DNI',
         document_number: docNum || null,

@@ -70,11 +70,14 @@
                     buttonLayout="horizontal" 
                     :min="1" 
                     :max="data.stock"
-                    inputClass="w-3rem text-center p-inputtext-sm"
-                    incrementButtonClass="p-button-secondary text-xs"
-                    decrementButtonClass="p-button-secondary text-xs"
-                    @onInput="(e) => cart.updateQuantity(data.id, e.value)"
-                  />
+                    inputClass="w-3rem text-center p-inputtext-sm">
+                    <template #decrementicon>
+                      <span class="pi pi-minus text-xs" />
+                    </template>
+                    <template #incrementicon>
+                      <span class="pi pi-plus text-xs" />
+                    </template>
+                  </InputNumber>
                 </template>
               </Column>
 
