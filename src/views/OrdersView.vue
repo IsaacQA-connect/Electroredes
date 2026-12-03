@@ -84,6 +84,18 @@
             </template>
           </Column>
 
+          <Column header="Envío / Logística" style="width: 16%;">
+            <template #body="{ data }">
+              <Tag
+                v-if="String(data.status || '').toUpperCase() !== 'CANCELLED'"
+                :value="getLogisticsLabel(data.logistics_status)"
+                :severity="getLogisticsSeverity(data.logistics_status)"
+                class="text-xs px-2 py-1"
+              />
+              <span v-else class="text-xs text-500">—</span>
+            </template>
+          </Column>
+
           <Column header="Acciones" style="width: 22%;">
             <template #body="{ data }">
               <div class="flex align-items-center gap-2 flex-wrap">
@@ -238,6 +250,32 @@
             <span class="text-2xl font-bold" style="color: #2D62A3;">
               S/ {{ Number(selectedOrder.total || selectedOrder.total_amount || 0).toFixed(2) }}
             </span>
+          </div>
+
+          <div class="mt-2 pt-2 border-top-1 surface-border text-xs text-700">
+            <p class="m-0 mb-1">
+              <strong>Modalidad:</strong> {{ getDeliveryTypeLabel(selectedOrder.delivery_type) }}
+            </p>
+            <p class="m-0 mb-1">
+              <strong>Estado logístico:</strong> {{ getLogisticsLabel(selectedOrder.logistics_status) }}
+            </p>
+            <p class="m-0 mb-1">
+              <strong>Envío Moquegua:</strong> {{ getMoqueguaShippingText(selectedOrder) }}
+            </p>
+            <p v-if="selectedOrder.delivered_at" class="m-0 mb-1">
+              <strong>Entregado el:</strong> {{ formatDate(selectedOrder.delivered_at) }}
+            </p>
+            <div v-if="selectedOrder.delivery_proof_url" class="mt-2">
+              <a
+                :href="selectedOrder.delivery_proof_url"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="font-bold no-underline"
+                style="color: #2D62A3;"
+              >
+                <i class="pi pi-image mr-1"></i> Ver evidencia de entrega
+              </a>
+            </div>
           </div>
 
         </div>
@@ -456,7 +494,57 @@ const formatDate = (dateString) => {
   });
 };
 
+const isPickupOrder = (deliveryType) => {
+  const upper = String(deliveryType || '').toUpperCase();
+  return upper === 'PICKUP' || upper === 'STORE_PICKUP' || upper === 'TIENDA';
+};
+
+const getDeliveryTypeLabel = (deliveryType) => {
+  if (!deliveryType) return 'Delivery';
+  return isPickupOrder(deliveryType) ? 'Recojo en tienda' : 'Delivery';
+};
+
+const getMoqueguaShippingText = (order) => {
+  if (isPickupOrder(order?.delivery_type)) {
+    return 'Recojo en tienda (S/ 0.00)';
+  }
+  const subtotal = Number(order?.subtotal ?? order?.total ?? 0);
+  return subtotal > 100
+    ? 'Envío gratis (pedido mayor a S/ 100.00)'
+    : 'Costo de envío: S/ 10.00';
+};
+
+const getLogisticsLabel = (status) => {
+  switch (String(status || '').toUpperCase()) {
+    case '':
+    case 'PREPARING':
+      return 'En preparación';
+    case 'READY_FOR_DISPATCH':
+      return 'Listo para despacho';
+    case 'SHIPPED':
+      return 'En ruta';
+    case 'DELIVERED':
+      return 'Entregado';
+    default:
+      return status;
+  }
+};
+
+const getLogisticsSeverity = (status) => {
+  switch (String(status || '').toUpperCase()) {
+    case 'DELIVERED':
+      return 'success';
+    case 'SHIPPED':
+      return 'info';
+    case 'READY_FOR_DISPATCH':
+      return 'warn';
+    default:
+      return 'secondary';
+  }
+};
+
 onMounted(() => {
   fetchOrders();
 });
+
 </script>

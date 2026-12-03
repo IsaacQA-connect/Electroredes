@@ -22,6 +22,16 @@ const loading = ref(false);
 const searchingDoc = ref(false);
 const lastFetchedDoc = ref('');
 const sunatStatus = ref(null);
+const SHIPPING_ZONE = 'Moquegua, Moquegua';
+const CONTRAENTREGA_FEE = 10.00;
+const FREE_SHIPPING_THRESHOLD = 100.00;
+
+const subtotalProducts = computed(() => Number(cart.totalPrice || 0));
+
+const deliveryContraentrega = computed(() => {
+    if (deliveryType.value !== 'DELIVERY') return 0;
+    return subtotalProducts.value > FREE_SHIPPING_THRESHOLD ? 0 : CONTRAENTREGA_FEE;
+});
 
 // Datos de la tienda física para recojo
 const STORE_PICKUP_INFO = {
@@ -70,7 +80,7 @@ const paymentOptions = [
 ];
 
 // Totales y Reglas SUNAT
-const total = computed(() => Number(cart.totalPrice || 0));
+const total = computed(() => Number(subtotalProducts.value.toFixed(2)));
 const requiresDniBySunat = computed(() => invoiceType.value === 'BOLETA' && total.value > 700);
 
 const maxDocumentLength = computed(() => (invoiceType.value === 'FACTURA' ? 11 : 8));
@@ -678,27 +688,25 @@ const processOrder = async () => {
                     <div class="surface-card p-4 border-round-xl shadow-1 sticky top-2">
                         <h3 class="text-xl font-bold text-900 mb-3 border-bottom-1 surface-border pb-2">Resumen</h3>
 
-                        <div class="max-h-15rem overflow-y-auto mb-3">
-                            <div v-for="item in cart.items" :key="item.id" class="flex justify-content-between align-items-center mb-2 pb-2 border-bottom-1 surface-border">
-                                <div>
-                                    <span class="font-bold text-900 block text-sm">{{ item.name }}</span>
-                                    <small class="text-600">Cant: {{ item.quantity }}</small>
-                                </div>
-                                <span class="font-semibold text-900 text-sm">
-                                    S/ {{ (Number(item.sale_price || item.price) * item.quantity).toFixed(2) }}
-                                </span>
-                            </div>
-                        </div>
-
                         <div class="border-top-1 surface-border pt-3">
                             <div class="flex justify-content-between align-items-center mb-2 text-sm">
-                                <span class="text-600">Entrega</span>
+                                <span class="text-600">Subtotal productos</span>
+                                <span class="font-semibold text-900">S/ {{ subtotalProducts.toFixed(2) }}</span>
+                            </div>
+
+                            <div class="flex justify-content-between align-items-center mb-2 text-sm">
+                                <span class="text-600">
+                                    {{ deliveryType === 'PICKUP' ? 'Recojo en tienda' : 'Delivery (Moquegua, Moquegua)' }}
+                                </span>
                                 <span class="font-semibold text-900">
-                                    {{ deliveryType === 'PICKUP' ? 'Recojo en tienda física' : 'Envío a domicilio' }}
+                                    <template v-if="deliveryType === 'PICKUP'">Gratis</template>
+                                    <template v-else-if="deliveryContraentrega === 0">Gratis (supera S/ 100)</template>
+                                    <template v-else>S/ {{ deliveryContraentrega.toFixed(2) }} (Contraentrega)</template>
                                 </span>
                             </div>
-                            <div class="flex justify-content-between mb-2">
-                                <span class="text-600">Total a pagar</span>
+
+                            <div class="flex justify-content-between mb-2 pt-2 border-top-1 surface-border">
+                                <span class="text-600 font-bold">Total a pagar ahora</span>
                                 <span class="text-2xl font-bold" style="color: #2D62A3;">
                                     S/ {{ total.toFixed(2) }}
                                 </span>
