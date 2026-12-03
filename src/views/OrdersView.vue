@@ -259,7 +259,7 @@
             <p class="m-0 mb-1">
               <strong>Estado logístico:</strong> {{ getLogisticsLabel(selectedOrder) }}
             </p>
-            <p class="m-0 mb-1">
+            <p v-if="!isPendingOrder(selectedOrder)" class="m-0 mb-1">
               <strong>Envío Moquegua:</strong> {{ getMoqueguaShippingText(selectedOrder) }}
             </p>
             <p v-if="selectedOrder.delivered_at" class="m-0 mb-1">
@@ -520,9 +520,31 @@ const getMoqueguaShippingText = (order) => {
     : 'Costo de envío: S/ 10.00';
 };
 
+const isPendingOrder = (order) => {
+  const status = String(order?.status || '').toUpperCase();
+  return status === 'PENDING' || status === 'PENDIENTE';
+};
+
+const isCancelledOrder = (order) => {
+  const status = String(order?.status || '').toUpperCase();
+  return status === 'CANCELLED' || status === 'CANCELADO' || status === 'REJECTED';
+};
+
+const hasActiveLogistics = (order) => {
+  if (isPosOrder(order)) return true;
+  if (isPendingOrder(order) || isCancelledOrder(order)) return false;
+  return true;
+};
+
 const getLogisticsLabel = (order) => {
   if (isPosOrder(order)) {
     return 'Entregado en tienda';
+  }
+  if (isPendingOrder(order)) {
+    return 'Pendiente de pago';
+  }
+  if (isCancelledOrder(order)) {
+    return 'No aplica';
   }
   const upper = String(order?.logistics_status || '').toUpperCase();
   switch (upper) {
@@ -542,6 +564,8 @@ const getLogisticsLabel = (order) => {
 
 const getLogisticsSeverity = (order) => {
   if (isPosOrder(order)) return 'success';
+  if (isPendingOrder(order)) return 'warn';
+  if (isCancelledOrder(order)) return 'secondary';
   switch (String(order?.logistics_status || '').toUpperCase()) {
     case 'DELIVERED':
       return 'success';
