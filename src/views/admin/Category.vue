@@ -88,7 +88,9 @@ const fetchCategories = async () => {
 const fetchBrands = async () => {
     loadingBrands.value = true;
     try {
-        const response = await api.get('/brands');
+        const response = await api.get('/brands', {
+            params: { all: 1 }
+        });
         brands.value = response.data.data || response.data || [];
     } catch (error) {
         toast.add({
@@ -370,7 +372,7 @@ onMounted(() => {
                             :value="brands"
                             :loading="loadingBrands"
                             :filters="filters"
-                            :globalFilterFields="['name', 'description']"
+                            :globalFilterFields="['name']"
                             paginator
                             :rows="10"
                             responsiveLayout="scroll"
@@ -386,12 +388,6 @@ onMounted(() => {
                                 </template>
                             </Column>
 
-                            <Column field="description" header="Descripción">
-                                <template #body="slotProps">
-                                    <span class="text-600">{{ slotProps.data.description || 'Sin descripción' }}</span>
-                                </template>
-                            </Column>
-
                             <Column field="status" header="Estado" sortable>
                                 <template #body="slotProps">
                                     <Tag
@@ -401,24 +397,15 @@ onMounted(() => {
                                 </template>
                             </Column>
 
-                            <Column header="Acciones" style="width: 120px">
+                            <Column header="Acciones" style="width: 100px">
                                 <template #body="slotProps">
-                                    <div class="flex gap-1">
-                                        <Button
-                                            icon="pi pi-pencil"
-                                            text
-                                            rounded
-                                            severity="secondary"
-                                            @click="editItem(slotProps.data, 'brands')"
-                                        />
-                                        <Button
-                                            :icon="slotProps.data.status ? 'pi pi-eye-slash' : 'pi pi-eye'"
-                                            text
-                                            rounded
-                                            :severity="slotProps.data.status ? 'warn' : 'success'"
-                                            @click="confirmToggleStatus(slotProps.data, 'brands')"
-                                        />
-                                    </div>
+                                    <Button
+                                        :icon="slotProps.data.status ? 'pi pi-eye-slash' : 'pi pi-eye'"
+                                        text
+                                        rounded
+                                        :severity="slotProps.data.status ? 'warn' : 'success'"
+                                        @click="confirmToggleStatus(slotProps.data, 'brands')"
+                                    />
                                 </template>
                             </Column>
                         </DataTable>
