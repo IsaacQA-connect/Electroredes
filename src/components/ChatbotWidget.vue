@@ -344,7 +344,15 @@ const sendMessage = async () => {
   try {
     const response = await axios.post(
       API_URL,
-      { message: text },
+      {
+        message: text,
+        cart_items: (cart.items || []).map(i => ({
+          product_id: i.id,
+          name: i.name,
+          quantity: i.quantity || 1,
+          sale_price: Number(i.sale_price || i.price)
+        }))
+      },
       {
         headers: {
           'Content-Type': 'application/json',
