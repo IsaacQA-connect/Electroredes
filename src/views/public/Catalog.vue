@@ -33,6 +33,37 @@ const sortOptions = [
     { label: 'Precio: Mayor a Menor', value: 'price-desc' }
 ];
 
+const getCartQuantity = (productId) => {
+    const items = cart.items || [];
+    const found = items.find((item) => {
+        const id = item.id ?? item.product?.id ?? item.product_id;
+        return id === productId;
+    });
+    return Number(found?.quantity || 0);
+};
+
+const isAtMaxStock = (prod) => {
+    const stock = Number(prod.stock ?? 0);
+    return stock <= 0 || getCartQuantity(prod.id) >= stock;
+};
+
+const addToCart = (prod) => {
+    const stock = Number(prod.stock ?? 0);
+    const currentQty = getCartQuantity(prod.id);
+
+    if (stock <= 0 || currentQty >= stock) {
+        toast.add({
+            severity: 'warn',
+            summary: 'Stock máximo alcanzado',
+            detail: `Solo hay ${stock} unidad(es) disponible(s) de "${prod.name}".`,
+            life: 3000
+        });
+        return;
+    }
+
+    cart.addItem(prod);
+};
+
 const fetchCatalogData = async () => {
     loading.value = true;
     try {
@@ -244,7 +275,14 @@ onMounted(async () => {
                                 </div>
                                 <div>
                                     <div class="text-2xl font-bold mb-3" style="color: #2D62A3;">S/ {{ Number(prod.sale_price || prod.price).toFixed(2) }}</div>
-                                    <Button label="Añadir al carrito" icon="pi pi-shopping-cart" class="w-full border-round-3xl" style="background-color: #2D62A3; border-color: #2D62A3;" @click="cart.addItem(prod)" />
+                                    <Button
+                                        :label="isAtMaxStock(prod) ? 'Stock máximo en carrito' : 'Añadir al carrito'"
+                                        icon="pi pi-shopping-cart"
+                                        :disabled="isAtMaxStock(prod)"
+                                        class="w-full border-round-3xl"
+                                        style="background-color: #2D62A3; border-color: #2D62A3;"
+                                        @click="addToCart(prod)"
+                                    />
                                 </div>
                             </div>
                         </div>
