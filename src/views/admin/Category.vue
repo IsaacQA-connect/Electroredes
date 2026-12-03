@@ -214,35 +214,20 @@ const toggleStatus = async () => {
     if (!selectedItem.value) return;
     isTogglingStatus.value = true;
 
-    const base = endpointFor(statusEntity.value);
+    const base = statusEntity.value === 'brands' ? '/brands' : '/categories';
     const item = selectedItem.value;
-    const nextStatus = !Boolean(item.status);
 
     try {
-        try {
-            await api.patch(`${base}/${item.id}/status`);
-        } catch (patchErr) {
-            const code = patchErr.response?.status;
-            if (code === 404 || code === 405) {
-                await api.put(`${base}/${item.id}`, {
-                    name: item.name,
-                    description: item.description ?? null,
-                    status: nextStatus
-                });
-            } else {
-                throw patchErr;
-            }
-        }
-
+        await api.patch(`${base}/${item.id}/status`);
         toast.add({
             severity: 'success',
             summary: 'Éxito',
-            detail: `Estado cambiado a ${nextStatus ? 'Activo' : 'Inactivo'}.`,
+            detail: 'Estado actualizado correctamente.',
             life: 3000
         });
         statusDialog.value = false;
 
-        if (isBrandEntity(statusEntity.value)) {
+        if (statusEntity.value === 'brands') {
             await fetchBrands();
         } else {
             await fetchCategories();
@@ -251,7 +236,7 @@ const toggleStatus = async () => {
         toast.add({
             severity: 'error',
             summary: 'Error',
-            detail: 'No se pudo cambiar el estado.',
+            detail: err.response?.data?.message || 'No se pudo cambiar el estado.',
             life: 4000
         });
     } finally {
