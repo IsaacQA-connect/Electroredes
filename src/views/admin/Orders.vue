@@ -36,7 +36,7 @@ const statusOptions = [
 
 const filterStatusOptions = [
     { label: 'Todos los estados', value: 'ALL' },
-    { label: 'Pendientes', value: 'PENDING' },
+    { label: 'Pendientes (Prospectos)', value: 'PENDING' },
     { label: 'Completados', value: 'COMPLETED' },
     { label: 'Cancelados', value: 'CANCELLED' }
 ];
@@ -47,7 +47,50 @@ const filterChannelOptions = [
     { label: 'Punto de Venta (POS)', value: 'POS' }
 ];
 
-// Helpers de extracción según estructura de /orders
+const isPosOrder = (order) => String(order?.channel || '').toUpperCase() === 'POS';
+
+const isPendingOrder = (order) => {
+    const st = String(order?.status || '').toUpperCase();
+    return st === 'PENDING' || st === 'PENDIENTE';
+};
+
+const isCancelledOrder = (order) => {
+    const st = String(order?.status || '').toUpperCase();
+    return st === 'CANCELLED' || st === 'CANCELADO' || st === 'REJECTED';
+};
+
+const isPickupOrder = (order) => {
+    if (isPosOrder(order)) return true;
+    const dt = String(order?.delivery_type || '').toUpperCase();
+    return dt === 'PICKUP' || dt === 'STORE_PICKUP' || dt === 'TIENDA';
+};
+
+const normalizeOrder = (raw) => {
+    const channel = String(raw?.channel || 'WEB').toUpperCase();
+    const status = String(raw?.status || 'PENDING').toUpperCase();
+    const deliveryType = raw?.delivery_type || (channel === 'POS' ? 'PICKUP' : 'DELIVERY');
+    const logisticsStatus = channel === 'POS'
+        ? 'DELIVERED'
+        : (raw?.logistics_status || (status === 'COMPLETED' ? 'PREPARING' : null));
+
+    return {
+        ...raw,
+        id: raw?.id,
+        code: raw?.code || null,
+        channel,
+        status,
+        delivery_type: deliveryType,
+        logistics_status: logisticsStatus,
+        delivered_at: raw?.delivered_at || null,
+        delivery_proof_url: raw?.delivery_proof_url || null,
+        subtotal: Number(raw?.subtotal ?? raw?.total ?? 0),
+        discount: Number(raw?.discount ?? 0),
+        total: Number(raw?.total ?? raw?.total_amount ?? 0),
+        details: Array.isArray(raw?.details) ? raw.details : (Array.isArray(raw?.items) ? raw.items : []),
+        payments: Array.isArray(raw?.payments) ? raw.payments : []
+    };
+};
+
 const getCustomerName = (order) => {
     if (!order) return '';
     return (
@@ -106,18 +149,65 @@ const getInvoiceCorrelative = (order) => {
     return order?.invoice_number || order?.invoice?.number || order?.invoice?.correlative || null;
 };
 
-// Cargar pedidos desde la API
+const getLogisticsLabel = (order) => {
+    if (!order) return '—';
+    if (isPosOrder(order)) return 'Entregado en tienda';
+    if (isPendingOrder(order)) return 'Pendiente de pago';
+    if (isCancelledOrder(order)) return 'No aplica';
+
+    const st = String(order.logistics_status || 'PREPARING').toUpperCase();
+    const map = {
+        PREPARING: 'En preparación',
+        READY_FOR_DISPATCH: 'Listo para despacho',
+        SHIPPED: 'En ruta',
+        DELIVERED: 'Entregado'
+    };
+    return map[st] || st;
+};
+
+const getLogisticsSeverity = (order) => {
+    if (!order) return 'secondary';
+    if (isPosOrder(order)) return 'success';
+    if (isPendingOrder(order)) return 'warn';
+    if (isCancelledOrder(order)) return 'secondary';
+
+    const st = String(order.logistics_status || 'PREPARING').toUpperCase();
+    if (st === 'DELIVERED') return 'success';
+    if (st === 'SHIPPED') return 'info';
+    if (st === 'READY_FOR_DISPATCH') return 'warn';
+    return 'secondary';
+};
+
+const getDeliveryTypeLabel = (order) => {
+    if (!order) return '—';
+    if (isPosOrder(order)) return 'Entrega inmediata (Tienda / POS)';
+    return isPickupOrder(order) ? 'Recojo en tienda' : 'Delivery';
+};
+
+const getMoqueguaShippingText = (order) => {
+    if (!order) return '—';
+    if (isPickupOrder(order)) return 'Sin costo de envío (S/ 0.00)';
+    const base = Number(order.subtotal ?? order.total ?? 0);
+    return base > 100
+        ? 'Envío gratis Moquegua (> S/ 100.00)'
+        : 'Costo de envío Moquegua: S/ 10.00';
+};
+
 const fetchOrders = async () => {
     loading.value = true;
     try {
         const response = await api.get('/orders');
-        const rawOrders = response.data.data || response.data || [];
+        const rawOrders = Array.isArray(response.data?.data)
+            ? response.data.data
+            : (Array.isArray(response.data) ? response.data : []);
 
-        orders.value = rawOrders.sort((a, b) => {
-            const dateA = new Date(a.order_date || a.created_at?.replace(' ', 'T'));
-            const dateB = new Date(b.order_date || b.created_at?.replace(' ', 'T'));
-            return dateB - dateA || b.id - a.id;
-        });
+        orders.value = rawOrders
+            .map(normalizeOrder)
+            .sort((a, b) => {
+                const dateA = new Date(a.order_date || a.created_at?.replace(' ', 'T'));
+                const dateB = new Date(b.order_date || b.created_at?.replace(' ', 'T'));
+                return dateB - dateA || b.id - a.id;
+            });
     } catch (error) {
         console.error('Error al cargar pedidos:', error);
         toast.add({ severity: 'error', summary: 'Error', detail: 'No se pudieron obtener los pedidos.', life: 4000 });
@@ -126,20 +216,18 @@ const fetchOrders = async () => {
     }
 };
 
-// Métricas Dinámicas para la Cabecera (excluye cancelados del monto acumulado)
 const pendingCount = computed(() =>
-    orders.value.filter(o => ['PENDING', 'PENDIENTE'].includes(o.status?.toUpperCase())).length
+    orders.value.filter(o => isPendingOrder(o)).length
 );
 const completedCount = computed(() =>
     orders.value.filter(o => ['COMPLETED', 'COMPLETADO'].includes(o.status?.toUpperCase())).length
 );
 const totalSalesAmount = computed(() =>
     orders.value
-        .filter(o => !['CANCELLED', 'CANCELADO'].includes(o.status?.toUpperCase()))
+        .filter(o => !isCancelledOrder(o))
         .reduce((acc, o) => acc + (Number(o.total) || 0), 0)
 );
 
-// Filtrado Reactivo por Búsqueda, Estado y Canal
 const filteredOrders = computed(() => {
     return orders.value.filter(o => {
         const matchesStatus = statusFilter.value === 'ALL' || o.status?.toUpperCase() === statusFilter.value;
@@ -152,6 +240,7 @@ const filteredOrders = computed(() => {
         const customerName = getCustomerName(o).toLowerCase();
         const customerDoc = getCustomerDoc(o).toLowerCase();
         const invoiceNum = (getInvoiceCorrelative(o) || '').toLowerCase();
+        const logisticsText = getLogisticsLabel(o).toLowerCase();
 
         return (
             String(o.id).includes(query) ||
@@ -159,34 +248,38 @@ const filteredOrders = computed(() => {
             customerName.includes(query) ||
             customerDoc.includes(query) ||
             invoiceNum.includes(query) ||
+            logisticsText.includes(query) ||
             getStatusLabel(o.status).toLowerCase().includes(query)
         );
     });
 });
 
-// Ver Detalle Completo de la Orden
+const togglePendingProspectsFilter = () => {
+    statusFilter.value = statusFilter.value === 'PENDING' ? 'ALL' : 'PENDING';
+};
+
 const viewOrderDetails = async (order) => {
     selectedOrder.value = order;
     detailDialog.value = true;
     try {
         const res = await api.get(`/orders/${order.id}`);
-        selectedOrder.value = res.data.data || res.data || order;
-    } catch (err) {
-        // Mantiene la orden cargada de la tabla si falla el detalle individual
+        const freshRaw = res.data?.data || res.data;
+        if (freshRaw) {
+            selectedOrder.value = normalizeOrder(freshRaw);
+        }
+    } catch {
+        // Mantiene la orden ya mapeada
     }
 };
 
-// Abrir Modal de Cambio de Estado
 const openStatusDialog = (order) => {
     selectedOrder.value = order;
-    // Si la orden está en PENDING, lo dejamos vacío para obligar a elegir entre Completado o Cancelado
     newStatus.value = ['COMPLETED', 'CANCELLED'].includes(order.status) ? order.status : null;
     cancellationReason.value = order.cancellation_reason || '';
     reasonError.value = '';
     statusDialog.value = true;
 };
 
-// Actualizar Estado en BD
 const updateOrderStatus = async () => {
     reasonError.value = '';
 
@@ -226,15 +319,8 @@ const updateOrderStatus = async () => {
     }
 };
 
-// Imprimir / Descargar comprobante electrónico o ticket
-// Extrae "/invoices/44/pdf" sin importar si el JSON trae dominio, /api o /api/v1
-const getPdfUrl = (order) => {
-    return order?.pdf_url || order?.invoice?.pdf_url || null;
-};
-
-const getXmlUrl = (order) => {
-    return order?.xml_url || order?.invoice?.xml_url || null;
-};
+const getPdfUrl = (order) => order?.pdf_url || order?.invoice?.pdf_url || null;
+const getXmlUrl = (order) => order?.xml_url || order?.invoice?.xml_url || null;
 
 const normalizeInvoicePath = (rawUrl) => {
     if (!rawUrl) return null;
@@ -249,7 +335,6 @@ const printInvoice = async (order) => {
     const normalizedPdfPath = normalizeInvoicePath(rawPdfUrl);
     const invoiceId = order.invoice?.id || rawPdfUrl?.match(/\/invoices\/(\d+)/)?.[1];
 
-    // Prueba primero la ruta del JSON (/invoices/44/pdf) y si falla, stream-pdf o ticket
     const endpoints = [
         normalizedPdfPath,
         invoiceId ? `/invoices/${invoiceId}/stream-pdf` : null,
@@ -276,7 +361,7 @@ const printInvoice = async (order) => {
                 blobData = response.data;
                 break;
             } catch {
-                // Si /pdf falla en APIsPeru, intenta con /stream-pdf o /ticket
+                // Intenta el siguiente endpoint
             }
         }
 
@@ -349,12 +434,12 @@ const getStatusSeverity = (status) => {
 
 const getStatusLabel = (status) => {
     const labels = {
-        'PENDING': 'Pendiente',
-        'PENDIENTE': 'Pendiente',
-        'COMPLETED': 'Completado',
-        'COMPLETADO': 'Completado',
-        'CANCELLED': 'Cancelado',
-        'CANCELADO': 'Cancelado'
+        PENDING: 'Pendiente',
+        PENDIENTE: 'Pendiente',
+        COMPLETED: 'Completado',
+        COMPLETADO: 'Completado',
+        CANCELLED: 'Cancelado',
+        CANCELADO: 'Cancelado'
     };
     return labels[status?.toUpperCase()] || status || 'Pendiente';
 };
@@ -384,14 +469,23 @@ onMounted(() => {
                 <h2 class="text-3xl font-black text-900 m-0">Gestión de Pedidos</h2>
                 <p class="text-500 text-sm m-0">Administra, filtra y gestiona las ventas de Tienda Web y Punto de Venta (POS)</p>
             </div>
-            <Button 
-                icon="pi pi-refresh" 
-                label="Actualizar Listado" 
-                text 
-                severity="secondary" 
-                :loading="loading" 
-                @click="fetchOrders" 
-            />
+            <div class="flex align-items-center gap-2 flex-wrap">
+                <Button
+                    icon="pi pi-users"
+                    :label="statusFilter === 'PENDING' ? 'Ver Todas las Órdenes' : `Pendientes / Prospectos (${pendingCount})`"
+                    :severity="statusFilter === 'PENDING' ? 'warning' : 'secondary'"
+                    :outlined="statusFilter !== 'PENDING'"
+                    @click="togglePendingProspectsFilter"
+                />
+                <Button
+                    icon="pi pi-refresh"
+                    label="Actualizar Listado"
+                    text
+                    severity="secondary"
+                    :loading="loading"
+                    @click="fetchOrders"
+                />
+            </div>
         </div>
 
         <!-- TARJETAS DE RESUMEN DE PEDIDOS -->
@@ -411,7 +505,7 @@ onMounted(() => {
             <div class="col-12 sm:col-6 md:col-3">
                 <div class="surface-card p-3 border-round-xl shadow-1 flex justify-content-between align-items-center">
                     <div>
-                        <span class="text-xs text-500 font-bold uppercase block mb-1">Pendientes</span>
+                        <span class="text-xs text-500 font-bold uppercase block mb-1">Pendientes (Prospectos)</span>
                         <span class="text-2xl font-black text-orange-600">{{ pendingCount }}</span>
                     </div>
                     <div class="border-round p-3 bg-orange-100 text-orange-700">
@@ -448,49 +542,46 @@ onMounted(() => {
         <!-- TABLA Y FILTROS -->
         <div class="surface-card p-4 border-round-xl shadow-1">
             <div class="flex flex-column lg:flex-row justify-content-between align-items-stretch lg:align-items-center gap-3 mb-4">
-                <!-- Buscador de Texto -->
                 <IconField iconPosition="left" class="w-full lg:w-22rem">
                     <InputIcon class="pi pi-search" />
-                    <InputText 
-                        v-model="searchQuery" 
-                        placeholder="Buscar N° orden, comprobante, cliente o DNI/RUC..." 
-                        class="p-inputtext-sm w-full" 
+                    <InputText
+                        v-model="searchQuery"
+                        placeholder="Buscar N° orden, comprobante, cliente, DNI/RUC o logística..."
+                        class="p-inputtext-sm w-full"
                     />
                 </IconField>
 
-                <!-- Filtros por Canal y Estado -->
                 <div class="flex flex-wrap align-items-center gap-3">
                     <div class="flex align-items-center gap-2">
                         <span class="text-xs font-bold text-600 uppercase">Canal:</span>
-                        <Select 
-                            v-model="channelFilter" 
-                            :options="filterChannelOptions" 
-                            optionLabel="label" 
-                            optionValue="value" 
-                            class="p-inputtext-sm w-12rem" 
+                        <Select
+                            v-model="channelFilter"
+                            :options="filterChannelOptions"
+                            optionLabel="label"
+                            optionValue="value"
+                            class="p-inputtext-sm w-12rem"
                         />
                     </div>
 
                     <div class="flex align-items-center gap-2">
                         <span class="text-xs font-bold text-600 uppercase">Estado:</span>
-                        <Select 
-                            v-model="statusFilter" 
-                            :options="filterStatusOptions" 
-                            optionLabel="label" 
-                            optionValue="value" 
-                            class="p-inputtext-sm w-12rem" 
+                        <Select
+                            v-model="statusFilter"
+                            :options="filterStatusOptions"
+                            optionLabel="label"
+                            optionValue="value"
+                            class="p-inputtext-sm w-14rem"
                         />
                     </div>
                 </div>
             </div>
 
-            <!-- TABLA DE PEDIDOS -->
-            <DataTable 
-                :value="filteredOrders" 
-                :loading="loading" 
-                paginator 
-                :rows="10" 
-                responsiveLayout="scroll" 
+            <DataTable
+                :value="filteredOrders"
+                :loading="loading"
+                paginator
+                :rows="10"
+                responsiveLayout="scroll"
                 class="p-datatable-sm"
             >
                 <template #empty>
@@ -569,9 +660,18 @@ onMounted(() => {
 
                 <Column field="status" header="Estado">
                     <template #body="slotProps">
-                        <Tag 
-                            :value="getStatusLabel(slotProps.data.status)" 
-                            :severity="getStatusSeverity(slotProps.data.status)" 
+                        <Tag
+                            :value="getStatusLabel(slotProps.data.status)"
+                            :severity="getStatusSeverity(slotProps.data.status)"
+                        />
+                    </template>
+                </Column>
+
+                <Column header="Estado Logístico">
+                    <template #body="slotProps">
+                        <Tag
+                            :value="getLogisticsLabel(slotProps.data)"
+                            :severity="getLogisticsSeverity(slotProps.data)"
                         />
                     </template>
                 </Column>
@@ -579,29 +679,29 @@ onMounted(() => {
                 <Column header="Acciones" style="width: 130px">
                     <template #body="slotProps">
                         <div class="flex gap-1">
-                            <Button 
-                                icon="pi pi-eye" 
-                                text 
-                                rounded 
-                                severity="secondary" 
-                                v-tooltip.top="'Ver Detalle'" 
-                                @click="viewOrderDetails(slotProps.data)" 
+                            <Button
+                                icon="pi pi-eye"
+                                text
+                                rounded
+                                severity="secondary"
+                                v-tooltip.top="'Ver Detalle'"
+                                @click="viewOrderDetails(slotProps.data)"
                             />
-                            <Button 
-                                icon="pi pi-pencil" 
-                                text 
-                                rounded 
-                                severity="primary" 
-                                v-tooltip.top="'Cambiar Estado'" 
-                                @click="openStatusDialog(slotProps.data)" 
+                            <Button
+                                icon="pi pi-pencil"
+                                text
+                                rounded
+                                severity="primary"
+                                v-tooltip.top="'Cambiar Estado'"
+                                @click="openStatusDialog(slotProps.data)"
                             />
-                            <Button 
-                                icon="pi pi-print" 
-                                text 
-                                rounded 
-                                severity="help" 
-                                v-tooltip.top="'Imprimir Comprobante'" 
-                                @click="printInvoice(slotProps.data)" 
+                            <Button
+                                icon="pi pi-print"
+                                text
+                                rounded
+                                severity="help"
+                                v-tooltip.top="'Imprimir Comprobante'"
+                                @click="printInvoice(slotProps.data)"
                             />
                         </div>
                     </template>
@@ -610,16 +710,14 @@ onMounted(() => {
         </div>
 
         <!-- MODAL VER DETALLE DE PEDIDO -->
-        <Dialog 
-            v-model:visible="detailDialog" 
-            header="Detalle del Pedido" 
-            modal 
+        <Dialog
+            v-model:visible="detailDialog"
+            header="Detalle del Pedido"
+            modal
             class="p-fluid"
             :style="{ width: '90vw', maxWidth: '640px' }"
         >
             <div v-if="selectedOrder" class="flex flex-column gap-3">
-                
-                <!-- Encabezado de la Orden -->
                 <div class="surface-100 p-3 border-round-lg flex justify-content-between align-items-center">
                     <div>
                         <span class="text-xs text-500 uppercase font-bold block">Código de Orden</span>
@@ -636,14 +734,40 @@ onMounted(() => {
                         </div>
                     </div>
                     <div class="text-right">
-                        <Tag 
-                            :value="getStatusLabel(selectedOrder.status)" 
-                            :severity="getStatusSeverity(selectedOrder.status)" 
-                            class="mb-1" 
+                        <Tag
+                            :value="getStatusLabel(selectedOrder.status)"
+                            :severity="getStatusSeverity(selectedOrder.status)"
+                            class="mb-1"
                         />
                         <span class="text-xs text-500 block">
                             {{ formatDate(selectedOrder.order_date || selectedOrder.created_at) }}
                         </span>
+                    </div>
+                </div>
+
+                <!-- Seguimiento Logístico -->
+                <div class="surface-50 p-3 border-round-lg border-1 surface-border text-sm">
+                    <span class="text-xs text-500 uppercase font-bold block mb-2">Seguimiento Logístico</span>
+                    <div class="flex flex-wrap align-items-center gap-2 mb-1">
+                        <Tag
+                            :value="getLogisticsLabel(selectedOrder)"
+                            :severity="getLogisticsSeverity(selectedOrder)"
+                        />
+                        <span class="text-xs font-semibold text-700">{{ getDeliveryTypeLabel(selectedOrder) }}</span>
+                    </div>
+                    <div class="text-xs text-600 mt-1">
+                        <span>{{ getMoqueguaShippingText(selectedOrder) }}</span>
+                        <span v-if="selectedOrder.delivered_at"> • Entregado: {{ formatDate(selectedOrder.delivered_at) }}</span>
+                    </div>
+                    <div v-if="selectedOrder.delivery_proof_url && !isPosOrder(selectedOrder)" class="mt-2">
+                        <a
+                            :href="selectedOrder.delivery_proof_url"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="text-xs font-bold text-blue-600 no-underline"
+                        >
+                            <i class="pi pi-image mr-1"></i>Ver evidencia de entrega
+                        </a>
                     </div>
                 </div>
 
@@ -667,17 +791,17 @@ onMounted(() => {
                             </span>
                         </span>
                         <div class="flex gap-3 mt-1" v-if="getPdfUrl(selectedOrder) || getXmlUrl(selectedOrder)">
-                            <a 
-                                v-if="getPdfUrl(selectedOrder)" 
-                                href="#" 
+                            <a
+                                v-if="getPdfUrl(selectedOrder)"
+                                href="#"
                                 class="text-xs font-semibold text-red-600 no-underline"
                                 @click.prevent="printInvoice(selectedOrder)"
                             >
                                 <i class="pi pi-file-pdf mr-1"></i>Ver PDF
                             </a>
-                            <a 
-                                v-if="getXmlUrl(selectedOrder)" 
-                                href="#" 
+                            <a
+                                v-if="getXmlUrl(selectedOrder)"
+                                href="#"
                                 class="text-xs font-semibold text-blue-600 no-underline"
                                 @click.prevent="downloadXmlFile(selectedOrder)"
                             >
@@ -688,7 +812,6 @@ onMounted(() => {
                     </div>
                 </div>
 
-                <!-- Notas / Dirección de Entrega (para pedidos WEB) -->
                 <div v-if="selectedOrder.notes" class="p-3 border-round bg-blue-50 text-blue-900 text-sm">
                     <span class="text-xs font-bold uppercase block mb-1">
                         <i class="pi pi-map-marker mr-1"></i>Datos de Entrega / Notas
@@ -696,14 +819,13 @@ onMounted(() => {
                     <span>{{ selectedOrder.notes }}</span>
                 </div>
 
-                <!-- Lista de Productos Comprados -->
                 <div>
                     <span class="text-xs text-500 uppercase font-bold block mb-2">Productos en la Orden</span>
                     <div class="border-1 surface-border border-round p-2 max-h-14rem overflow-y-auto">
                         <ul class="list-none p-0 m-0 flex flex-column gap-2">
-                            <li 
-                                v-for="item in (selectedOrder.details || selectedOrder.items || [])" 
-                                :key="item.id" 
+                            <li
+                                v-for="item in (selectedOrder.details || [])"
+                                :key="item.id"
                                 class="flex justify-content-between align-items-center text-sm py-2 border-bottom-1 surface-border last:border-none"
                             >
                                 <div class="flex flex-column">
@@ -723,12 +845,11 @@ onMounted(() => {
                     </div>
                 </div>
 
-                <!-- Desglose de Pagos Registrados -->
                 <div v-if="selectedOrder.payments && selectedOrder.payments.length > 0">
                     <span class="text-xs text-500 uppercase font-bold block mb-2">Pagos Registrados</span>
                     <div class="flex flex-column gap-2">
-                        <div 
-                            v-for="pay in selectedOrder.payments" 
+                        <div
+                            v-for="pay in selectedOrder.payments"
                             :key="pay.id"
                             class="surface-100 px-3 py-2 border-round flex justify-content-between align-items-center text-sm"
                         >
@@ -744,7 +865,6 @@ onMounted(() => {
                     </div>
                 </div>
 
-                <!-- Resumen de Totales e IGV -->
                 <div class="surface-50 p-3 border-round-lg flex flex-column gap-1">
                     <div v-if="Number(selectedOrder.discount) > 0" class="flex justify-content-between text-sm text-orange-600">
                         <span>Descuento aplicado:</span>
@@ -763,55 +883,54 @@ onMounted(() => {
                         <span class="text-blue-600">{{ formatCurrency(selectedOrder.total) }}</span>
                     </div>
                 </div>
-
             </div>
 
             <template #footer>
                 <div class="flex justify-content-between w-full">
-                    <Button 
-                        label="Imprimir" 
-                        icon="pi pi-print" 
-                        severity="help" 
-                        outlined 
+                    <Button
+                        label="Imprimir"
+                        icon="pi pi-print"
+                        severity="help"
+                        outlined
                         :loading="isPrinting"
-                        @click="printInvoice(selectedOrder)" 
+                        @click="printInvoice(selectedOrder)"
                     />
-                    <Button 
-                        label="Cerrar" 
-                        text 
-                        severity="secondary" 
-                        @click="detailDialog = false" 
+                    <Button
+                        label="Cerrar"
+                        text
+                        severity="secondary"
+                        @click="detailDialog = false"
                     />
                 </div>
             </template>
         </Dialog>
 
         <!-- MODAL ACTUALIZAR ESTADO -->
-        <Dialog 
-            v-model:visible="statusDialog" 
-            header="Actualizar Estado de Orden" 
-            modal 
+        <Dialog
+            v-model:visible="statusDialog"
+            header="Actualizar Estado de Orden"
+            modal
             class="p-fluid"
             :style="{ width: '90vw', maxWidth: '400px' }"
         >
             <div class="field my-3">
                 <label class="font-bold text-xs text-700 uppercase mb-2 block">Estado de la Orden *</label>
-                <Select 
-                    v-model="newStatus" 
-                    :options="statusOptions" 
-                    optionLabel="label" 
-                    optionValue="value" 
+                <Select
+                    v-model="newStatus"
+                    :options="statusOptions"
+                    optionLabel="label"
+                    optionValue="value"
                     placeholder="Seleccionar estado"
-                    class="w-full" 
+                    class="w-full"
                     @change="reasonError = ''"
                 />
             </div>
 
             <div class="field mb-3" v-if="newStatus === 'CANCELLED'">
                 <label class="font-bold text-xs text-700 uppercase mb-2 block">Motivo de Cancelación *</label>
-                <InputText 
-                    v-model="cancellationReason" 
-                    placeholder="Ej: Cliente desistió de la compra, error en pedido..." 
+                <InputText
+                    v-model="cancellationReason"
+                    placeholder="Ej: Cliente desistió de la compra, error en pedido..."
                     class="w-full"
                     :invalid="!!reasonError"
                     @input="reasonError = ''"
@@ -822,12 +941,12 @@ onMounted(() => {
 
             <template #footer>
                 <Button label="Cancelar" text severity="secondary" @click="statusDialog = false" />
-                <Button 
-                    label="Guardar Cambio" 
-                    icon="pi pi-check" 
-                    :loading="isUpdating" 
-                    style="background-color: #2D62A3; border-color: #2D62A3;" 
-                    @click="updateOrderStatus" 
+                <Button
+                    label="Guardar Cambio"
+                    icon="pi pi-check"
+                    :loading="isUpdating"
+                    style="background-color: #2D62A3; border-color: #2D62A3;"
+                    @click="updateOrderStatus"
                 />
             </template>
         </Dialog>
