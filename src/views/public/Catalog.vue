@@ -44,13 +44,32 @@ const fetchCatalogData = async () => {
         const [prodRes, catRes, brandRes] = await Promise.all([
             api.get('/products', { params }),
             api.get('/categories'),
-            api.get('/brands') // <-- Consulta de marcas a la API
+            api.get('/brands')
         ]);
-        
-        const rawProducts = prodRes.data.data || prodRes.data;
-        products.value = rawProducts.filter(p => p.status && p.stock > 0);
-        categories.value = catRes.data.data || catRes.data || [];
-        brands.value = brandRes.data.data || brandRes.data || [];
+
+        const rawProducts = prodRes.data.data || prodRes.data || [];
+        const rawCategories = catRes.data.data || catRes.data || [];
+        const rawBrands = brandRes.data.data || brandRes.data || [];
+
+        const activeCategories = rawCategories.filter(c => Boolean(c.status));
+        const activeBrands = rawBrands.filter(b => Boolean(b.status));
+        const activeCategoryIds = new Set(activeCategories.map(c => c.id));
+        const activeBrandIds = new Set(activeBrands.map(b => b.id));
+
+        categories.value = activeCategories;
+        brands.value = activeBrands;
+
+        products.value = rawProducts.filter(p => {
+            const isProductActive = Boolean(p.status) && Number(p.stock) > 0;
+            const catOk = p.category
+                ? Boolean(p.category.status)
+                : (!p.category_id || activeCategoryIds.has(p.category_id));
+            const brandOk = p.brand
+                ? Boolean(p.brand.status)
+                : (!p.brand_id || activeBrandIds.has(p.brand_id));
+
+            return isProductActive && catOk && brandOk;
+        });
     } catch (err) {
         console.error('Error al cargar catálogo:', err);
     } finally {
