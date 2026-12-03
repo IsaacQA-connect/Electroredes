@@ -88,8 +88,8 @@
             <template #body="{ data }">
               <Tag
                 v-if="String(data.status || '').toUpperCase() !== 'CANCELLED'"
-                :value="getLogisticsLabel(data.logistics_status)"
-                :severity="getLogisticsSeverity(data.logistics_status)"
+                :value="getLogisticsLabel(data)"
+                :severity="getLogisticsSeverity(data)"
                 class="text-xs px-2 py-1"
               />
               <span v-else class="text-xs text-500">—</span>
@@ -254,10 +254,10 @@
 
           <div class="mt-2 pt-2 border-top-1 surface-border text-xs text-700">
             <p class="m-0 mb-1">
-              <strong>Modalidad:</strong> {{ getDeliveryTypeLabel(selectedOrder.delivery_type) }}
+              <strong>Modalidad:</strong> {{ getDeliveryTypeLabel(selectedOrder) }}
             </p>
             <p class="m-0 mb-1">
-              <strong>Estado logístico:</strong> {{ getLogisticsLabel(selectedOrder.logistics_status) }}
+              <strong>Estado logístico:</strong> {{ getLogisticsLabel(selectedOrder) }}
             </p>
             <p class="m-0 mb-1">
               <strong>Envío Moquegua:</strong> {{ getMoqueguaShippingText(selectedOrder) }}
@@ -265,7 +265,7 @@
             <p v-if="selectedOrder.delivered_at" class="m-0 mb-1">
               <strong>Entregado el:</strong> {{ formatDate(selectedOrder.delivered_at) }}
             </p>
-            <div v-if="selectedOrder.delivery_proof_url" class="mt-2">
+            <div v-if="selectedOrder.delivery_proof_url && !isPosOrder(selectedOrder)" class="mt-2">
               <a
                 :href="selectedOrder.delivery_proof_url"
                 target="_blank"
@@ -494,19 +494,25 @@ const formatDate = (dateString) => {
   });
 };
 
-const isPickupOrder = (deliveryType) => {
-  const upper = String(deliveryType || '').toUpperCase();
+const isPosOrder = (order) => {
+  return String(order?.channel || '').toUpperCase() === 'POS';
+};
+
+const isPickupOrder = (order) => {
+  if (isPosOrder(order)) return true;
+  const upper = String(order?.delivery_type || '').toUpperCase();
   return upper === 'PICKUP' || upper === 'STORE_PICKUP' || upper === 'TIENDA';
 };
 
-const getDeliveryTypeLabel = (deliveryType) => {
-  if (!deliveryType) return 'Delivery';
-  return isPickupOrder(deliveryType) ? 'Recojo en tienda' : 'Delivery';
+const getDeliveryTypeLabel = (order) => {
+  if (isPosOrder(order)) return 'Entrega inmediata (Tienda / POS)';
+  if (!order?.delivery_type) return 'Delivery';
+  return isPickupOrder(order) ? 'Recojo en tienda' : 'Delivery';
 };
 
 const getMoqueguaShippingText = (order) => {
-  if (isPickupOrder(order?.delivery_type)) {
-    return 'Recojo en tienda (S/ 0.00)';
+  if (isPosOrder(order) || isPickupOrder(order)) {
+    return 'No aplica (S/ 0.00)';
   }
   const subtotal = Number(order?.subtotal ?? order?.total ?? 0);
   return subtotal > 100
@@ -514,8 +520,12 @@ const getMoqueguaShippingText = (order) => {
     : 'Costo de envío: S/ 10.00';
 };
 
-const getLogisticsLabel = (status) => {
-  switch (String(status || '').toUpperCase()) {
+const getLogisticsLabel = (order) => {
+  if (isPosOrder(order)) {
+    return 'Entregado en tienda';
+  }
+  const upper = String(order?.logistics_status || '').toUpperCase();
+  switch (upper) {
     case '':
     case 'PREPARING':
       return 'En preparación';
@@ -526,12 +536,13 @@ const getLogisticsLabel = (status) => {
     case 'DELIVERED':
       return 'Entregado';
     default:
-      return status;
+      return order?.logistics_status;
   }
 };
 
-const getLogisticsSeverity = (status) => {
-  switch (String(status || '').toUpperCase()) {
+const getLogisticsSeverity = (order) => {
+  if (isPosOrder(order)) return 'success';
+  switch (String(order?.logistics_status || '').toUpperCase()) {
     case 'DELIVERED':
       return 'success';
     case 'SHIPPED':
