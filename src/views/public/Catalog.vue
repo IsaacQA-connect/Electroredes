@@ -51,24 +51,15 @@ const fetchCatalogData = async () => {
         const rawCategories = catRes.data.data || catRes.data || [];
         const rawBrands = brandRes.data.data || brandRes.data || [];
 
-        const activeCategories = rawCategories.filter(c => Boolean(c.status));
-        const activeBrands = rawBrands.filter(b => Boolean(b.status));
-        const activeCategoryIds = new Set(activeCategories.map(c => c.id));
-        const activeBrandIds = new Set(activeBrands.map(b => b.id));
-
-        categories.value = activeCategories;
-        brands.value = activeBrands;
+        categories.value = rawCategories.filter(c => c.status !== false && c.status !== 0);
+        brands.value = rawBrands.filter(b => b.status !== false && b.status !== 0);
 
         products.value = rawProducts.filter(p => {
-            const isProductActive = Boolean(p.status) && Number(p.stock) > 0;
-            const catOk = p.category
-                ? Boolean(p.category.status)
-                : (!p.category_id || activeCategoryIds.has(p.category_id));
-            const brandOk = p.brand
-                ? Boolean(p.brand.status)
-                : (!p.brand_id || activeBrandIds.has(p.brand_id));
+            const isProductActive = (p.status === undefined || p.status === null || Boolean(p.status)) && Number(p.stock) > 0;
+            const categoryInactive = p.category && (p.category.status === false || p.category.status === 0);
+            const brandInactive = p.brand && (p.brand.status === false || p.brand.status === 0);
 
-            return isProductActive && catOk && brandOk;
+            return isProductActive && !categoryInactive && !brandInactive;
         });
     } catch (err) {
         console.error('Error al cargar catálogo:', err);
