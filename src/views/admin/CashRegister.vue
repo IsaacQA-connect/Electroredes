@@ -1,4 +1,5 @@
 <script setup>
+import { computed, ref } from 'vue';
 const registers = ref([]);
 const loadingRegisters = ref(false);
 const selectedRegister = ref(null);
