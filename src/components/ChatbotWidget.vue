@@ -364,10 +364,16 @@ const sendMessage = async () => {
 
     const data = response.data;
 
-    // 1. Si el bot ejecutó agregar_al_carrito, sincronizar automáticamente
+    // 1. Si el bot ejecutó agregar_al_carrito, sincronizar sin duplicar
     if (data.cart_action && data.cart_action.type === 'ADD_TO_CART' && Array.isArray(data.cart_action.items)) {
       data.cart_action.items.forEach((item) => {
-        handleAddProductToCart(item, item.quantity);
+        const existingItem = (cart.items || []).find(i => (i.id || i.product_id) === (item.product_id || item.id));
+        const currentQty = existingItem ? (existingItem.quantity || 1) : 0;
+        const missingQty = Math.max(0, Number(item.quantity) - currentQty);
+
+        if (missingQty > 0) {
+          handleAddProductToCart(item, missingQty);
+        }
       });
     }
 
