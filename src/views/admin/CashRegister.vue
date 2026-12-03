@@ -237,6 +237,11 @@ const closeCashRegister = async () => {
     }
 };
 
+const closePayload = {
+  actual_balance: Number(closeForm.value.actual_balance),
+  notes: closeForm.value.notes?.trim() || null,
+}
+
 onMounted(() => {
     refreshAll();
 });
@@ -516,6 +521,29 @@ onMounted(() => {
                         {{ formatDate(slotProps.data.created_at) }}
                     </template>
                 </Column>
+                <Column header="Diferencia">
+                    <template #body="slotProps">
+                        <span
+                        v-if="slotProps.data.difference !== null && slotProps.data.difference !== undefined"
+                        :class="{
+                            'text-green-600 font-semibold': Number(slotProps.data.difference) === 0,
+                            'text-red-600 font-semibold': Number(slotProps.data.difference) < 0,
+                            'text-amber-600 font-semibold': Number(slotProps.data.difference) > 0,
+                        }"
+                        >
+                        {{ formatCurrency(slotProps.data.difference) }}
+                        </span>
+                        <span v-else class="text-gray-400">-</span>
+                    </template>
+                    </Column>
+
+                    <Column field="notes" header="Notas">
+                    <template #body="slotProps">
+                        <span :title="slotProps.data.notes || ''">
+                        {{ slotProps.data.notes || '-' }}
+                        </span>
+                    </template>
+                    </Column>
             </DataTable>
         </div>
     </Dialog>
