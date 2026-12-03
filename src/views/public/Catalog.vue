@@ -18,10 +18,10 @@ const toast = useToast();
 
 const products = ref([]);
 const categories = ref([]);
-const brands = ref([]); // <-- Nueva referencia para marcas
+const brands = ref([]);
 
 const selectedCategory = ref(null);
-const selectedBrand = ref(null); // <-- Nueva referencia para marca seleccionada
+const selectedBrand = ref(null);
 
 const sortOrder = ref('name-asc');
 const loading = ref(true);
@@ -39,7 +39,7 @@ const fetchCatalogData = async () => {
         const params = {};
         if (route.query.search) params.search = route.query.search;
         if (selectedCategory.value) params.category_id = selectedCategory.value;
-        if (selectedBrand.value) params.brand_id = selectedBrand.value; // <-- Envía filtro de marca a API
+        if (selectedBrand.value) params.brand_id = selectedBrand.value;
 
         const [prodRes, catRes, brandRes] = await Promise.all([
             api.get('/products', { params }),
@@ -93,19 +93,18 @@ watch(() => route.query.search, () => {
 
 const filteredProducts = computed(() => {
     let list = [...products.value];
-    // 1. Filtro en memoria por texto del buscador (Nombre, Descripción, Categoría y MARCA)
     const searchQuery = (route.query.search || '').toString().toLowerCase().trim();
     if (searchQuery) {
         list = list.filter(p => {
             const nameMatch = p.name?.toLowerCase().includes(searchQuery);
             const descMatch = p.description?.toLowerCase().includes(searchQuery);
             const catMatch = p.category?.name?.toLowerCase().includes(searchQuery);
-            const brandMatch = p.brand?.name?.toLowerCase().includes(searchQuery); // <-- Coincidencia por marca
+            const brandMatch = p.brand?.name?.toLowerCase().includes(searchQuery);
 
             return nameMatch || descMatch || catMatch || brandMatch;
         });
     }
-    
+
     if (sortOrder.value === 'name-asc') list.sort((a, b) => a.name.localeCompare(b.name));
     if (sortOrder.value === 'name-desc') list.sort((a, b) => b.name.localeCompare(a.name));
     if (sortOrder.value === 'price-asc') {
@@ -123,16 +122,16 @@ onMounted(async () => {
         fetchCatalogData();
     }
 
-    const paymentId = Array.isArray(route.query.payment_id) 
-        ? route.query.payment_id[0] 
+    const paymentId = Array.isArray(route.query.payment_id)
+        ? route.query.payment_id[0]
         : route.query.payment_id;
 
-    const rawStatus = Array.isArray(route.query.status) 
-        ? route.query.status[0] 
+    const rawStatus = Array.isArray(route.query.status)
+        ? route.query.status[0]
         : (route.query.collection_status || route.query.status);
 
-    const orderId = Array.isArray(route.query.external_reference) 
-        ? route.query.external_reference[0] 
+    const orderId = Array.isArray(route.query.external_reference)
+        ? route.query.external_reference[0]
         : (route.query.external_reference || route.query.order_id);
 
     const statusString = String(rawStatus || '').toLowerCase();
@@ -175,17 +174,17 @@ onMounted(async () => {
                     <div class="surface-card p-3 border-round shadow-1 mb-3">
                         <h5 class="mb-3 font-bold text-900">Categorías</h5>
                         <ul class="list-none p-0 m-0">
-                            <li 
-                                class="py-2 px-3 border-round cursor-pointer hover:surface-hover mb-1 flex align-items-center" 
+                            <li
+                                class="py-2 px-3 border-round cursor-pointer hover:surface-hover mb-1 flex align-items-center"
                                 :style="selectedCategory === null ? 'background-color: #EBF2FA; color: #2D62A3; font-weight: bold;' : ''"
                                 @click="filterByCategory(null)"
                             >
                                 <i class="pi pi-th-large mr-2"></i> Todas
                             </li>
 
-                            <li 
-                                v-for="cat in categories" 
-                                :key="cat.id" 
+                            <li
+                                v-for="cat in categories"
+                                :key="cat.id"
                                 class="py-2 px-3 border-round cursor-pointer hover:surface-hover mb-1 flex align-items-center"
                                 :style="selectedCategory === cat.id ? 'background-color: #EBF2FA; color: #2D62A3; font-weight: bold;' : ''"
                                 @click="filterByCategory(cat.id)"
@@ -199,17 +198,17 @@ onMounted(async () => {
                     <div class="surface-card p-3 border-round shadow-1">
                         <h5 class="mb-3 font-bold text-900">Marcas</h5>
                         <ul class="list-none p-0 m-0">
-                            <li 
-                                class="py-2 px-3 border-round cursor-pointer hover:surface-hover mb-1 flex align-items-center" 
+                            <li
+                                class="py-2 px-3 border-round cursor-pointer hover:surface-hover mb-1 flex align-items-center"
                                 :style="selectedBrand === null ? 'background-color: #EBF2FA; color: #2D62A3; font-weight: bold;' : ''"
                                 @click="filterByBrand(null)"
                             >
                                 <i class="pi pi-bookmark mr-2"></i> Todas las Marcas
                             </li>
 
-                            <li 
-                                v-for="brand in brands" 
-                                :key="brand.id" 
+                            <li
+                                v-for="brand in brands"
+                                :key="brand.id"
                                 class="py-2 px-3 border-round cursor-pointer hover:surface-hover mb-1 flex align-items-center"
                                 :style="selectedBrand === brand.id ? 'background-color: #EBF2FA; color: #2D62A3; font-weight: bold;' : ''"
                                 @click="filterByBrand(brand.id)"
